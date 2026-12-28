@@ -5,9 +5,12 @@
 A Windows 11 app (WinUI 3, .NET 10) for English learners. Type a word or phrase and it becomes an Anki cloze card.
 
 1. With Anki running, choose one of your decks or create an empty one. If Anki isn't running, the app says so and can start it.
+   To look words up without Anki, choose **Skip, just look up words**.
 2. Type a word. The app fills in **Date**, **Text**, **Translation** (Google Translate, Traditional Chinese),
    **Context** (example sentences from dictionary.cambridge.org) and **ContextCloze**. Everything can be edited.
    The English definition is shown too, for reading only; it isn't saved in the note.
+   The speaker button pronounces the word with Google Translate's voice.
+   If a word isn't found because of a typing mistake, the nearest word is shown instead.
 3. Pick pictures from the Google Images results beside the word (optional). They go into the **Note** field.
    **Add to deck** adds the card to Anki straight away.
 

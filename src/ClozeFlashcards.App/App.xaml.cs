@@ -12,8 +12,8 @@ public partial class App : Application
         // For people who changed AnkiConnect's port.
         Uri.TryCreate(Environment.GetEnvironmentVariable("ANKICONNECT_URL"), UriKind.Absolute, out var address) ? address : null);
 
-    /// <summary>The deck words are added to; set by the start page before the word page is shown.</summary>
-    public static string DeckName { get; set; } = "";
+    /// <summary>The deck words are added to, or null to only look words up. Set by the start page.</summary>
+    public static string? DeckName { get; set; }
 
     public static string DataFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClozeFlashcards");
@@ -28,6 +28,8 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Window = new MainWindow();
+        // Lookups may still be waiting for an answer, and would crash when they update a page that no longer exists.
+        Window.Closed += (_, _) => Environment.Exit(0);
         Window.Activate();
     }
 }

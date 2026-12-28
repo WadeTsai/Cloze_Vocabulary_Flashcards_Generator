@@ -6,9 +6,11 @@ public sealed record Definition(string PartOfSpeech, string Level, string Text)
     public string Label => string.Join(" · ", new[] { PartOfSpeech, Level }.Where(s => s.Length > 0));
 }
 
-public sealed record CambridgeEntry(string Headword, string[] Forms, string[] Examples, Definition[] Definitions);
+/// <param name="Headword">Empty when the dictionary has no entry; <paramref name="Suggestions"/> then lists similar ones.</param>
+public sealed record CambridgeEntry(string Headword, string[] Forms, string[] Examples, Definition[] Definitions, string[] Suggestions);
 
-public sealed record TranslationResult(string Text);
+/// <param name="Suggestion">What Google thinks was meant, or empty.</param>
+public sealed record TranslationResult(string Text, string Suggestion);
 
 public sealed record PictureResult(string Thumbnail, string? Original, string Title);
 
@@ -23,6 +25,8 @@ public sealed class DictionaryLookup(SiteBrowser cambridge, SiteBrowser translat
           const entry = document.querySelector('.entry-body, .di-body, .pr.dictionary');
           // Anything else without an entry is still loading, or is the site's browser check.
           if (!entry && !location.pathname.startsWith('/spellcheck/')) return null;
+          const suggestions = entry ? [] : all('a[href*="/direct/?q="]');
+          if (!entry && !suggestions.length && document.readyState !== 'complete') return null;
           // The page repeats the word in several dictionaries (British, American, Business); the first is enough.
           const dictionary = document.querySelector('.pr.dictionary') ?? document;
           const definitions = [...dictionary.querySelectorAll('.def-block')].map(block => {
@@ -35,6 +39,7 @@ public sealed class DictionaryLookup(SiteBrowser cambridge, SiteBrowser translat
           }).filter(d => d.text);
           return {
             definitions,
+            suggestions,
             headword: all('.di-title, .dhw')[0] ?? '',
             forms: all('.irreg-infls .inf, .inf-group .inf'),
             examples: all('.examp .eg, .eg.dexamp'),
@@ -46,7 +51,11 @@ public sealed class DictionaryLookup(SiteBrowser cambridge, SiteBrowser translat
         (() => {
           const box = document.querySelector('.HwtZe');
           const text = box && [...box.querySelectorAll('.ryNqvb')].map(e => e.textContent).join('').trim();
-          return text && !text.endsWith('...') ? { text } : null;
+          if (!text || text.endsWith('...')) return null;
+          // "Did you mean" can appear just after the translation.
+          window.clozeFirstSeen ??= Date.now();
+          const suggestion = document.querySelector('.VhOj3e .mvqA2c')?.textContent.trim() ?? '';
+          return suggestion || Date.now() - window.clozeFirstSeen > 400 ? { text, suggestion } : null;
         })()
         """;
 
@@ -79,8 +88,8 @@ public sealed class DictionaryLookup(SiteBrowser cambridge, SiteBrowser translat
     public Task<CambridgeEntry?> GetExamplesAsync(string word, CancellationToken cancel) => cambridge.ReadAsync<CambridgeEntry>(
         "https://dictionary.cambridge.org/search/direct/?datasetsearch=english&q=" + Uri.EscapeDataString(word), CambridgeScript, cancel);
 
-    public async Task<string?> TranslateAsync(string word, CancellationToken cancel) => (await translate.ReadAsync<TranslationResult>(
-        "https://translate.google.com/?sl=en&tl=zh-TW&op=translate&text=" + Uri.EscapeDataString(word), TranslateScript, cancel))?.Text;
+    public Task<TranslationResult?> TranslateAsync(string word, CancellationToken cancel) => translate.ReadAsync<TranslationResult>(
+        "https://translate.google.com/?sl=en&tl=zh-TW&op=translate&text=" + Uri.EscapeDataString(word), TranslateScript, cancel);
 
     public Task<PictureResult[]?> FindPicturesAsync(string query, CancellationToken cancel) => images.ReadAsync<PictureResult[]>(
         "https://www.google.com/search?udm=2&hl=en&safe=active&q=" + Uri.EscapeDataString(query), ImagesScript, cancel);

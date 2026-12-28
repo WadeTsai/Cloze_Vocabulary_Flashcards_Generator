@@ -44,14 +44,15 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <Button Grid.Column="2" Click="NewDeck_Click" AutomationProperties.Name="Create a deck" ToolTipService.ToolTip="Create a deck">
+            <Button x:Name="ChooseDeckButton" Grid.Column="1" Content="Choose a deck to add words" Visibility="Collapsed" Click="NewDeck_Click" />
+            <Button x:Name="NewDeckButton" Grid.Column="2" Click="NewDeck_Click" AutomationProperties.Name="Create a deck" ToolTipService.ToolTip="Create a deck">
                 <FontIcon Glyph="&#xE710;" FontSize="16" />
             </Button>
         </Grid>
 
         <InfoBar x:Name="Info" Grid.Row="1">
             <InfoBar.ActionButton>
-                <Button x:Name="StartAnkiButton" Content="Start Anki" Click="StartAnki_Click" />
+                <Button x:Name="InfoButton" Click="InfoButton_Click" />
             </InfoBar.ActionButton>
         </InfoBar>
 
@@ -74,7 +75,18 @@
                 <StackPanel Spacing="12" Padding="0,0,14,0">
                     <Border Style="{StaticResource CardStyle}">
                         <StackPanel Spacing="8">
-                            <TextBlock x:Name="WordTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap" />
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="PronounceButton" Width="40" Height="40" Padding="0" CornerRadius="20" Click="Pronounce_Click"
+                                        AutomationProperties.Name="Pronounce" ToolTipService.ToolTip="Pronounce">
+                                    <FontIcon Glyph="&#xE767;" FontSize="18" />
+                                </Button>
+                                <TextBlock x:Name="WordTitle" Grid.Column="1" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
+                                           VerticalAlignment="Center" />
+                            </Grid>
                             <TextBox x:Name="TranslationBox" Header="Translation" AcceptsReturn="True" TextWrapping="Wrap" />
                             <StackPanel x:Name="DefinitionPanel" Spacing="4">
                                 <TextBlock x:Name="DefinitionHeader" Style="{StaticResource SourceStyle}" TextWrapping="Wrap" />
@@ -107,13 +119,15 @@
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
-                            <TextBox x:Name="ContextBox" Header="Sentence on the card" TextWrapping="Wrap" TextChanged="Context_TextChanged" />
-                            <TextBox x:Name="ClozeBox" Header="With the word hidden" TextWrapping="Wrap" TextChanged="Cloze_TextChanged" />
-                            <StackPanel x:Name="ClozeHint" Spacing="8">
-                                <TextBlock TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"
-                                           Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                           Text="No word is hidden yet. Select it in the sentence above and press the button, or the card will show only the translation and pictures." />
-                                <Button x:Name="HideWordButton" Content="Hide selected word" Click="HideWord_Click" />
+                            <StackPanel x:Name="SentencePanel" Spacing="8">
+                                <TextBox x:Name="ContextBox" Header="Sentence on the card" TextWrapping="Wrap" TextChanged="Context_TextChanged" />
+                                <TextBox x:Name="ClozeBox" Header="With the word hidden" TextWrapping="Wrap" TextChanged="Cloze_TextChanged" />
+                                <StackPanel x:Name="ClozeHint" Spacing="8">
+                                    <TextBlock TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                               Text="No word is hidden yet. Select it in the sentence above and press the button, or the card will show only the translation and pictures." />
+                                    <Button x:Name="HideWordButton" Content="Hide selected word" Click="HideWord_Click" />
+                                </StackPanel>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -128,7 +142,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock Text="Pictures (optional)" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Name="PicturesHeader" Text="Pictures (optional)" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                     <AutoSuggestBox x:Name="PictureQuery" Grid.Row="1" QueryIcon="Find" PlaceholderText="Search Google Images"
                                     AutomationProperties.Name="Picture search" QuerySubmitted="Picture_QuerySubmitted" />
                     <GridView x:Name="Pictures" Grid.Row="2" SelectionMode="Multiple" SelectionChanged="Pictures_SelectionChanged"

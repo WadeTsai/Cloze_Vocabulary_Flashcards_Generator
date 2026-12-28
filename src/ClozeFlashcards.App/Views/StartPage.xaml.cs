@@ -74,6 +74,12 @@ public sealed partial class StartPage : Page
 
     private void Deck_ItemClick(object sender, ItemClickEventArgs e) => Open(((DeckInfo)e.ClickedItem).Name);
 
+    private void Skip_Click(object sender, RoutedEventArgs e)
+    {
+        App.DeckName = null;
+        App.Window.Navigate(typeof(WordPage));
+    }
+
     private void NewDeck_TextChanged(object sender, TextChangedEventArgs e) => CreateButton.IsEnabled = NewDeckBox.Text.Trim().Length > 0;
 
     private async void NewDeck_KeyDown(object sender, KeyRoutedEventArgs e)

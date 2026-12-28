@@ -15,25 +15,45 @@ public sealed partial class WordPage : Page
 {
     private CancellationTokenSource _lookup = new();
     private CancellationTokenSource _pictureSearch = new();
+    private readonly Pronouncer _pronouncer = new();
     private string _word = "";
+    private Action? _infoAction;
     private string[] _phrases = [];
 
     public WordPage()
     {
         InitializeComponent();
+        if (LookUpOnly)
+        {
+            // Hide everything that only matters for making a card.
+            DeckBox.Visibility = NewDeckButton.Visibility = SentencePanel.Visibility = Visibility.Collapsed;
+            ChooseDeckButton.Visibility = Visibility.Visible;
+            ExamplesList.SelectionMode = ListViewSelectionMode.None;
+            ExamplesList.MaxHeight = double.PositiveInfinity;
+            DefinitionScroller.MaxHeight = 300;
+            Pictures.SelectionMode = ListViewSelectionMode.None;
+            PicturesHeader.Text = "Pictures";
+        }
         Loaded += async (_, _) =>
         {
             App.Window.PictureCheckChanged += OnPictureCheckChanged;
             WordBox.Focus(FocusState.Programmatic);
             await ShowDecksAsync();
         };
-        Unloaded += (_, _) => App.Window.PictureCheckChanged -= OnPictureCheckChanged;
+        Unloaded += (_, _) =>
+        {
+            App.Window.PictureCheckChanged -= OnPictureCheckChanged;
+            _pronouncer.Dispose();
+        };
     }
+
+    private static bool LookUpOnly => App.DeckName is null;
 
     // --- Deck ---
 
     private async Task ShowDecksAsync()
     {
+        if (LookUpOnly) return;
         IReadOnlyList<DeckInfo> decks;
         try { decks = await App.Anki.GetDecksAsync(); }
         catch (AnkiException e) { ShowAnkiProblem(e); return; }
@@ -53,7 +73,7 @@ public sealed partial class WordPage : Page
         App.Window.Navigate(typeof(StartPage));
     }
 
-    private void StartAnki_Click(object sender, RoutedEventArgs e)
+    private void StartAnki()
     {
         try
         {
@@ -68,7 +88,13 @@ public sealed partial class WordPage : Page
     private async void Word_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         var word = Regex.Replace(args.QueryText, @"\s+", " ").Trim();
-        if (word.Length == 0) return;
+        if (word.Length > 0) await LookUpAsync(word);
+    }
+
+    /// <param name="typed">What the learner typed, when <paramref name="word"/> is a correction of it.</param>
+    /// <param name="exact">Don't correct the spelling.</param>
+    private async Task LookUpAsync(string word, string? typed = null, bool exact = false)
+    {
         CancelSearches();
         _lookup = new CancellationTokenSource();
         _word = word;
@@ -76,23 +102,32 @@ public sealed partial class WordPage : Page
         EmptyPanel.Visibility = WordPanel.Visibility = ActionBar.Visibility = Visibility.Collapsed;
         CardPanel.Visibility = Visibility.Visible;
         WordProgress.IsActive = true;
-        PictureQuery.Text = word;
-        await Task.WhenAll(LookUpWordAsync(word, _lookup.Token), FindPicturesAsync(word));
+        WordBox.Text = PictureQuery.Text = word;
+        await Task.WhenAll(LookUpWordAsync(word, typed, exact, _lookup.Token), FindPicturesAsync(word));
     }
 
-    private async Task LookUpWordAsync(string word, CancellationToken cancel)
+    private async Task LookUpWordAsync(string word, string? typed, bool exact, CancellationToken cancel)
     {
         CambridgeEntry? entry = null;
-        string? translation = null, failure = null;
+        TranslationResult? translated = null;
+        string? failure = null;
         try
         {
             var examples = App.Window.Lookup.GetExamplesAsync(word, cancel);
             var translating = App.Window.Lookup.TranslateAsync(word, cancel);
             entry = await examples;
-            translation = await translating;
+            translated = await translating;
         }
         catch (Exception ex) { failure = ex.Message; } // The learner can still fill in the card by hand.
         if (cancel.IsCancellationRequested) return;
+        if (entry is { Headword: "" } && typed is null && !exact
+            && SpellingCorrector.FindNearest(word, translated?.Suggestion, entry.Suggestions) is { } nearest)
+        {
+            await LookUpAsync(nearest, typed: word);
+            return;
+        }
+
+        var translation = translated?.Text;
         // Google repeats words it doesn't know.
         if (string.Equals(translation, word, StringComparison.OrdinalIgnoreCase)) translation = null;
 
@@ -103,7 +138,7 @@ public sealed partial class WordPage : Page
         // For reading only: definitions aren't saved in the note.
         var definitions = entry?.Definitions ?? [];
         DefinitionPanel.Visibility = definitions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        DefinitionHeader.Text = $"Definition of \"{entry?.Headword}\" · Cambridge Dictionary · not saved on the card";
+        DefinitionHeader.Text = $"Definition of \"{entry?.Headword}\" · Cambridge Dictionary" + (LookUpOnly ? "" : " · not saved on the card");
         DefinitionList.ItemsSource = definitions;
         DefinitionScroller.ChangeView(null, 0, null, disableAnimation: true);
 
@@ -111,21 +146,22 @@ public sealed partial class WordPage : Page
         ExamplesList.ItemsSource = sentences;
         ExamplesList.Visibility = sentences.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExamplesHint.Text = sentences.Count > 0
-            ? "Pick one from Cambridge Dictionary, or edit it below"
-            : entry is null ? "Type your own sentence."
-            : "Cambridge Dictionary has no example for this. Type your own sentence.";
+            ? LookUpOnly ? "From Cambridge Dictionary" : "Pick one from Cambridge Dictionary, or edit it below"
+            : (entry is null ? "" : "Cambridge Dictionary has no example for this. ") + (LookUpOnly ? "" : "Type your own sentence.");
         ContextBox.Text = "";
-        ExamplesList.SelectedIndex = sentences.Count > 0 ? 0 : -1;
+        if (!LookUpOnly) ExamplesList.SelectedIndex = sentences.Count > 0 ? 0 : -1;
         UpdateCloze();
 
         WordProgress.IsActive = false;
-        WordPanel.Visibility = ActionBar.Visibility = Visibility.Visible;
+        WordPanel.Visibility = Visibility.Visible;
+        ActionBar.Visibility = LookUpOnly ? Visibility.Collapsed : Visibility.Visible;
         WordPanel.ChangeView(null, 0, null, disableAnimation: true);
 
         var problems = new List<string>();
+        if (typed is not null) problems.Add($"No result for \"{typed}\". Showing \"{word}\" instead.");
         try
         {
-            if (await App.Anki.ContainsTextAsync(App.DeckName, word)) problems.Add($"\"{word}\" is already in this deck.");
+            if (App.DeckName is { } deck && await App.Anki.ContainsTextAsync(deck, word)) problems.Add($"\"{word}\" is already in this deck.");
         }
         catch (AnkiException e)
         {
@@ -136,10 +172,22 @@ public sealed partial class WordPage : Page
         if (failure is not null) problems.Add("The built-in browser failed: " + failure);
         else
         {
-            if (translation is null) problems.Add("Google Translate gave no answer; type the translation yourself.");
+            if (translation is null) problems.Add("Google Translate gave no answer" + (LookUpOnly ? "." : "; type the translation yourself."));
             if (entry is null) problems.Add("Cambridge Dictionary didn't load. Search again to retry.");
         }
-        if (problems.Count > 0) ShowInfo(InfoBarSeverity.Warning, string.Join(" ", problems));
+        if (problems.Count == 0) return;
+        ShowInfo(InfoBarSeverity.Warning, string.Join(" ", problems));
+        if (typed is not null) OfferInfoAction($"Use \"{typed}\"", async () => await LookUpAsync(typed, exact: true));
+    }
+
+    private async void Pronounce_Click(object sender, RoutedEventArgs e)
+    {
+        try { await _pronouncer.SpeakAsync(_word); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            ShowInfo(InfoBarSeverity.Warning, "Google Translate couldn't pronounce this now. Try again later.");
+        }
+        catch (InvalidOperationException ex) { ShowInfo(InfoBarSeverity.Warning, ex.Message); }
     }
 
     private void Examples_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -249,6 +297,7 @@ public sealed partial class WordPage : Page
 
     private async void Add_Click(object sender, RoutedEventArgs e)
     {
+        if (App.DeckName is not { } deck) return;
         var note = new VocabularyNote(_word, TranslationBox.Text, ContextBox.Text, ClozeBox.Text);
         var chosen = Pictures.SelectedItems.Cast<PictureItem>().Select(i => i.Picture).ToList();
         IsEnabled = false;
@@ -261,7 +310,7 @@ public sealed partial class WordPage : Page
                 ShowInfo(InfoBarSeverity.Error, "Nothing was added: the pictures couldn't be downloaded. Choose others, or deselect them.");
                 return;
             }
-            await App.Anki.AddNoteAsync(App.DeckName, note, pictures);
+            await App.Anki.AddNoteAsync(deck, note, pictures);
 
             var missing = chosen.Count - pictures.Count;
             StartOver();
@@ -301,13 +350,22 @@ public sealed partial class WordPage : Page
         else
         {
             ShowInfo(InfoBarSeverity.Error, "Anki isn't running. Start it to add this word; your work here is kept.");
-            StartAnkiButton.Visibility = AnkiApp.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
+            if (AnkiApp.IsInstalled) OfferInfoAction("Start Anki", StartAnki);
         }
     }
 
+    private void OfferInfoAction(string label, Action action)
+    {
+        _infoAction = action;
+        InfoButton.Content = label;
+        InfoButton.Visibility = Visibility.Visible;
+    }
+
+    private void InfoButton_Click(object sender, RoutedEventArgs e) => _infoAction?.Invoke();
+
     private void ShowInfo(InfoBarSeverity severity, string message)
     {
-        StartAnkiButton.Visibility = Visibility.Collapsed;
+        InfoButton.Visibility = Visibility.Collapsed;
         Info.Severity = severity;
         Info.Message = message;
         Info.IsOpen = true;

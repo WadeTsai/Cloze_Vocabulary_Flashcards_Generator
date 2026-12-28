@@ -1,4 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 
@@ -8,7 +11,7 @@ namespace ClozeFlashcards.App.Services;
 /// Loads pages of one website in a real browser view and reads data out of them with a script.
 /// If the site shows a CAPTCHA or consent page, the view is shown to the learner to complete it.
 /// </summary>
-public sealed class SiteBrowser(string name)
+public sealed class SiteBrowser
 {
     private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan AttentionTimeout = TimeSpan.FromMinutes(5);
@@ -21,8 +24,34 @@ public sealed class SiteBrowser(string name)
     private int _status;
     private bool _needsAttention;
 
-    public string Name { get; } = name;
-    public WebView2 View { get; } = new() { IsTabStop = false };
+    private WebView2 _web = new();
+    private bool _isShown;
+
+    public SiteBrowser(string name)
+    {
+        Name = name;
+        View.Children.Add(_web);
+        IsShown = false;
+    }
+
+    public string Name { get; }
+
+    /// <summary>Holds the browser view, which is replaced if its process fails.</summary>
+    public Grid View { get; } = new();
+
+    /// <summary>Whether the learner can see the page. A hidden one must not be reachable by keyboard or screen reader.</summary>
+    public bool IsShown
+    {
+        get => _isShown;
+        set
+        {
+            _isShown = value;
+            Canvas.SetZIndex(View, value ? 1 : 0);
+            _web.IsTabStop = value;
+            AutomationProperties.SetAccessibilityView(_web, value ? AccessibilityView.Content : AccessibilityView.Raw);
+        }
+    }
+
     public event EventHandler<bool>? AttentionChanged;
 
     public void Skip() => _current?.Cancel();
@@ -40,14 +69,21 @@ public sealed class SiteBrowser(string name)
         try
         {
             await previous;
-            return await ReadCoreAsync<T>(url, script, current.Token);
+            try { return await ReadCoreAsync<T>(url, script, current.Token); }
+            catch (Exception e) when (e is COMException or InvalidOperationException && !current.IsCancellationRequested)
+            {
+                // The browser process has ended, for example after a crash or an update. Start a new one.
+                ReplaceBrowser();
+                return await ReadCoreAsync<T>(url, script, current.Token);
+            }
         }
         catch (OperationCanceledException) { return null; }
         finally
         {
             SetAttention(false);
             // Unload the page: it would otherwise use memory and be read out by screen readers while hidden.
-            View.CoreWebView2?.Navigate("about:blank");
+            try { _web.CoreWebView2?.Navigate("about:blank"); }
+            catch (Exception e) when (e is COMException or InvalidOperationException) { } // Replaced on the next read.
             done.SetResult();
         }
     }
@@ -58,7 +94,7 @@ public sealed class SiteBrowser(string name)
         await EnsureReadyAsync();
         _pageLoaded = false;
         _status = 0;
-        View.CoreWebView2.Navigate(url);
+        Core.Navigate(url);
 
         var started = DateTime.UtcNow;
         DateTime? blockedSince = null;
@@ -76,9 +112,9 @@ public sealed class SiteBrowser(string name)
             }
             if (blockedSince is not null) { blockedSince = null; started = now; SetAttention(false); }
 
-            if (_pageLoaded && View.CoreWebView2.Source.StartsWith("https:", StringComparison.Ordinal))
+            if (_pageLoaded && Core.Source.StartsWith("https:", StringComparison.Ordinal))
             {
-                var json = await View.CoreWebView2.ExecuteScriptAsync(script);
+                var json = await Core.ExecuteScriptAsync(script);
                 if (json is not ("null" or "" or "undefined")) return JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web);
             }
             if (now - started > LoadTimeout)
@@ -87,21 +123,34 @@ public sealed class SiteBrowser(string name)
                 if (retried) return null;
                 retried = true;
                 started = now;
-                View.CoreWebView2.Navigate(url);
+                Core.Navigate(url);
             }
         }
     }
 
+    /// <summary>WebView2 returns null here once its process has ended.</summary>
+    private CoreWebView2 Core => _web.CoreWebView2 ?? throw new InvalidOperationException("The browser has closed.");
+
+    private void ReplaceBrowser()
+    {
+        View.Children.Clear();
+        try { _web.Close(); }
+        catch (Exception e) when (e is COMException or InvalidOperationException) { }
+        _web = new WebView2();
+        View.Children.Add(_web);
+        IsShown = IsShown;
+    }
+
     private bool IsBlocked =>
         _status is 403 or 429 or 503
-        || Uri.TryCreate(View.CoreWebView2.Source, UriKind.Absolute, out var uri)
+        || Uri.TryCreate(Core.Source, UriKind.Absolute, out var uri)
             && (uri.Host.StartsWith("consent.") || uri.AbsolutePath.StartsWith("/sorry/"));
 
     private async Task EnsureReadyAsync()
     {
-        if (View.CoreWebView2 is not null) return;
-        await View.EnsureCoreWebView2Async();
-        var core = View.CoreWebView2!;
+        if (_web.CoreWebView2 is not null) return;
+        await _web.EnsureCoreWebView2Async();
+        var core = _web.CoreWebView2!;
         core.IsMuted = true;
         core.Settings.AreDevToolsEnabled = false;
         core.NavigationStarting += (_, _) => { _pageLoaded = false; _status = 0; };

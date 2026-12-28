@@ -2,8 +2,6 @@ using ClozeFlashcards.App.Services;
 using ClozeFlashcards.App.Views;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
 
@@ -11,6 +9,7 @@ namespace ClozeFlashcards.App;
 
 public sealed partial class MainWindow : Window
 {
+    private readonly List<SiteBrowser> _browsers = [];
     private readonly List<SiteBrowser> _waiting = [];
     private readonly SiteBrowser _pictures;
 
@@ -44,6 +43,7 @@ public sealed partial class MainWindow : Window
             if (!needed) SetWaiting(_pictures, false);
             PictureCheckChanged?.Invoke(this, needed);
         };
+        _browsers.Add(_pictures);
         BrowserHost.Children.Add(_pictures.View);
         Lookup = new DictionaryLookup(AddBrowser("Cambridge Dictionary"), AddBrowser("Google Translate"), _pictures);
         ShowWaitingSite();
@@ -60,6 +60,7 @@ public sealed partial class MainWindow : Window
     {
         var browser = new SiteBrowser(name);
         browser.AttentionChanged += (_, needed) => SetWaiting(browser, needed);
+        _browsers.Add(browser);
         BrowserHost.Children.Add(browser.View);
         return browser;
     }
@@ -76,14 +77,7 @@ public sealed partial class MainWindow : Window
         var site = _waiting.FirstOrDefault();
         FramePanel.Visibility = site is null ? Visibility.Visible : Visibility.Collapsed;
         BrowserInfo.Visibility = site is null ? Visibility.Collapsed : Visibility.Visible;
-        // Browsers hidden behind the frame must not be reachable by keyboard or screen reader.
-        foreach (var child in BrowserHost.Children)
-        {
-            var active = child == site?.View;
-            Canvas.SetZIndex(child, active ? 1 : 0);
-            child.IsTabStop = active;
-            AutomationProperties.SetAccessibilityView(child, active ? AccessibilityView.Content : AccessibilityView.Raw);
-        }
+        foreach (var browser in _browsers) browser.IsShown = browser == site;
         if (site is null) return;
         BrowserInfo.Title = $"{site.Name} needs you";
         BrowserInfo.Message = "Complete the check or consent on the page below. The app continues by itself afterwards.";
