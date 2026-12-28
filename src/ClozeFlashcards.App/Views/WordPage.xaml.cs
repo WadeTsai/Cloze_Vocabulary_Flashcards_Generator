@@ -17,6 +17,7 @@ public sealed partial class WordPage : Page
     private CancellationTokenSource _pictureSearch = new();
     private readonly Pronouncer _pronouncer = new();
     private string _word = "";
+    private string? _shownWord; // Null while a word is still being looked up.
     private Action? _infoAction;
     private string[] _phrases = [];
 
@@ -34,6 +35,7 @@ public sealed partial class WordPage : Page
             Pictures.SelectionMode = ListViewSelectionMode.None;
             PicturesHeader.Text = "Pictures";
         }
+        ShowHistory();
         Loaded += async (_, _) =>
         {
             App.Window.PictureCheckChanged += OnPictureCheckChanged;
@@ -69,6 +71,7 @@ public sealed partial class WordPage : Page
 
     private void NewDeck_Click(object sender, RoutedEventArgs e)
     {
+        KeepSentence();
         CancelSearches();
         App.Window.Navigate(typeof(StartPage));
     }
@@ -95,11 +98,13 @@ public sealed partial class WordPage : Page
     /// <param name="exact">Don't correct the spelling.</param>
     private async Task LookUpAsync(string word, string? typed = null, bool exact = false)
     {
+        KeepSentence();
         CancelSearches();
         _lookup = new CancellationTokenSource();
         _word = word;
         Info.IsOpen = false;
-        EmptyPanel.Visibility = WordPanel.Visibility = ActionBar.Visibility = Visibility.Collapsed;
+        Grid.SetRow(Info, 1);
+        EmptyPanel.Visibility = HistoryPanel.Visibility = WordPanel.Visibility = ActionBar.Visibility = Visibility.Collapsed;
         CardPanel.Visibility = Visibility.Visible;
         WordProgress.IsActive = true;
         WordBox.Text = PictureQuery.Text = word;
@@ -137,6 +142,7 @@ public sealed partial class WordPage : Page
 
         // For reading only: definitions aren't saved in the note.
         var definitions = entry?.Definitions ?? [];
+        GrammarList.ItemsSource = WordGrammar.Describe(entry?.Sections ?? [], word, definitions.FirstOrDefault()?.Text ?? "");
         DefinitionPanel.Visibility = definitions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         DefinitionHeader.Text = $"Definition of \"{entry?.Headword}\" · Cambridge Dictionary" + (LookUpOnly ? "" : " · not saved on the card");
         DefinitionList.ItemsSource = definitions;
@@ -151,6 +157,11 @@ public sealed partial class WordPage : Page
         ContextBox.Text = "";
         if (!LookUpOnly) ExamplesList.SelectedIndex = sentences.Count > 0 ? 0 : -1;
         UpdateCloze();
+
+        // Words with several meanings would fill the history, so it shows only the main ones.
+        string[] meanings = definitions.Length > 0 ? [.. definitions.Take(3).Select(d => d.Text)] : translation is null ? [] : [translation];
+        if (meanings.Length > 0) App.History.Record(word, meanings);
+        _shownWord = word;
 
         WordProgress.IsActive = false;
         WordPanel.Visibility = Visibility.Visible;
@@ -312,6 +323,7 @@ public sealed partial class WordPage : Page
             }
             await App.Anki.AddNoteAsync(deck, note, pictures);
 
+            App.History.MarkAdded(_word, note.Context, note.Translation);
             var missing = chosen.Count - pictures.Count;
             StartOver();
             await ShowDecksAsync();
@@ -324,17 +336,36 @@ public sealed partial class WordPage : Page
         {
             IsEnabled = true;
             UpdateSummary();
-            if (EmptyPanel.Visibility == Visibility.Visible) WordBox.Focus(FocusState.Programmatic);
+            if (CardPanel.Visibility == Visibility.Collapsed) WordBox.Focus(FocusState.Programmatic);
         }
     }
 
     private void StartOver()
     {
+        KeepSentence();
         CancelSearches();
         WordBox.Text = "";
         Pictures.ItemsSource = null;
         CardPanel.Visibility = ActionBar.Visibility = Visibility.Collapsed;
-        EmptyPanel.Visibility = Visibility.Visible;
+        ShowHistory();
+    }
+
+    // --- History ---
+
+    private void ShowHistory()
+    {
+        var entries = App.History.Entries;
+        EmptyPanel.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPanel.Visibility = entries.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(Info, entries.Count > 0 ? 3 : 1); // Messages go below the history, which belongs right under the search box.
+        HistoryHeader.Text = $"Looked up this time ({entries.Count})";
+        HistoryList.ItemsSource = entries.ToList();
+    }
+
+    private void KeepSentence()
+    {
+        if (_shownWord is not null) App.History.SetSentence(_shownWord, ContextBox.Text);
+        _shownWord = null;
     }
 
     private void CancelSearches()

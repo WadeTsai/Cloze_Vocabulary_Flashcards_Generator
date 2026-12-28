@@ -15,6 +15,9 @@ public partial class App : Application
     /// <summary>The deck words are added to, or null to only look words up. Set by the start page.</summary>
     public static string? DeckName { get; set; }
 
+    /// <summary>Kept only until the app closes.</summary>
+    public static LookupHistory History { get; } = new();
+
     public static string DataFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClozeFlashcards");
 

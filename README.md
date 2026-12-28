@@ -10,9 +10,11 @@ A Windows 11 app (WinUI 3, .NET 10) for English learners. Type a word or phrase 
    **Context** (example sentences from dictionary.cambridge.org) and **ContextCloze**. Everything can be edited.
    The English definition is shown too, for reading only; it isn't saved in the note.
    The speaker button pronounces the word with Google Translate's voice.
+   It also shows the US phonetic symbols, a verb's past tense [PT] and past participle [PP], and whether a noun is countable [nc], uncountable [nu] or both,
+   for the word and for each meaning.
    If a word isn't found because of a typing mistake, the nearest word is shown instead.
 3. Pick pictures from the Google Images results beside the word (optional). They go into the **Note** field.
-   **Add to deck** adds the card to Anki straight away.
+   **Add to deck** adds the card to Anki straight away, then lists the words you have looked up since opening the app.
 
 ## Download
 

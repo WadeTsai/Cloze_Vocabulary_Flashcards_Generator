@@ -63,6 +63,49 @@
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
         </StackPanel>
 
+        <!-- Directly below the search box, in place of the empty page, once something has been looked up -->
+        <Grid x:Name="HistoryPanel" Grid.Row="2" RowSpacing="8" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="HistoryHeader" Style="{ThemeResource SubtitleTextBlockStyle}" />
+            <ListView x:Name="HistoryList" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="Words looked up">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0,0,12,8" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="core:HistoryEntry">
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Bind Word}" Style="{ThemeResource BodyStrongTextBlockStyle}" FontSize="18" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Column="1" Text="Added to deck" Visibility="{x:Bind IsAdded}" VerticalAlignment="Center"
+                                               Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{x:Bind Definitions}" IsTabStop="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <TextBlock Text="{x:Bind}" TextWrapping="Wrap" Padding="0,2" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{x:Bind Sentence}" Visibility="{x:Bind HasSentence}" TextWrapping="Wrap" FontStyle="Italic"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+
         <Grid x:Name="CardPanel" Grid.Row="2" ColumnSpacing="16" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="11*" />
@@ -87,6 +130,16 @@
                                 <TextBlock x:Name="WordTitle" Grid.Column="1" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
                                            VerticalAlignment="Center" />
                             </Grid>
+                            <!-- US pronunciation, verb forms and countability, one line for each part of speech -->
+                            <ItemsControl x:Name="GrammarList" IsTabStop="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="core:GrammarLine">
+                                        <TextBlock Padding="0,2" TextWrapping="Wrap" IsTextSelectionEnabled="True">
+                                            <Run Text="{x:Bind PartOfSpeech}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" /><Run Text="{x:Bind Text}" />
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                             <TextBox x:Name="TranslationBox" Header="Translation" AcceptsReturn="True" TextWrapping="Wrap" />
                             <StackPanel x:Name="DefinitionPanel" Spacing="4">
                                 <TextBlock x:Name="DefinitionHeader" Style="{StaticResource SourceStyle}" TextWrapping="Wrap" />

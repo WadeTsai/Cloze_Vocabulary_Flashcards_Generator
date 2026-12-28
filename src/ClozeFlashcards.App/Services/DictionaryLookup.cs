@@ -1,13 +1,16 @@
+using ClozeFlashcards.Core;
+
 namespace ClozeFlashcards.App.Services;
 
-public sealed record Definition(string PartOfSpeech, string Level, string Text)
+/// <param name="Codes">Grammar codes of this meaning, such as "[ C ]".</param>
+public sealed record Definition(string PartOfSpeech, string Level, string Text, string[] Codes)
 {
-    /// <summary>For example "adjective · C2"; the CEFR level is often missing.</summary>
-    public string Label => string.Join(" · ", new[] { PartOfSpeech, Level }.Where(s => s.Length > 0));
+    /// <summary>For example "noun · B1 · [nu]"; the CEFR level is often missing.</summary>
+    public string Label => string.Join(" · ", new[] { PartOfSpeech, Level, WordGrammar.Countability(PartOfSpeech, Codes) }.Where(s => s.Length > 0));
 }
 
 /// <param name="Headword">Empty when the dictionary has no entry; <paramref name="Suggestions"/> then lists similar ones.</param>
-public sealed record CambridgeEntry(string Headword, string[] Forms, string[] Examples, Definition[] Definitions, string[] Suggestions);
+public sealed record CambridgeEntry(string Headword, string[] Forms, string[] Examples, Definition[] Definitions, WordSection[] Sections, string[] Suggestions);
 
 /// <param name="Suggestion">What Google thinks was meant, or empty.</param>
 public sealed record TranslationResult(string Text, string Suggestion);
@@ -31,14 +34,46 @@ public sealed class DictionaryLookup(SiteBrowser cambridge, SiteBrowser translat
           const dictionary = document.querySelector('.pr.dictionary') ?? document;
           const definitions = [...dictionary.querySelectorAll('.def-block')].map(block => {
             const find = (root, s) => { const e = root?.querySelector(s); return e ? text(e) : ''; };
+            // A code beside the word itself applies to all its meanings, but not to phrases listed under it.
+            const own = [...block.querySelectorAll('.gram')].filter(e => !e.closest('.examp'));
+            const shared = block.closest('.phrase-block') ? [] : [...block.closest('.entry-body__el')?.querySelectorAll('.pos-header .gram') ?? []];
             return {
+              codes: (own.length ? own : shared).map(text),
               partOfSpeech: find(block.closest('.entry-body__el') ?? dictionary, '.pos'),
               level: find(block, '.epp-xref'),
               text: find(block, '.def').replace(/\s*:$/, ''),
             };
           }).filter(d => d.text);
+          const sections = [...dictionary.querySelectorAll('.entry-body__el')].map(section => {
+            const find = s => section.querySelector(s);
+            const outside = (e, s) => !e.closest(s);
+            // Irregular forms can have a pronunciation of their own.
+            const us = [...section.querySelectorAll('.us.dpron-i .pron')].find(e => outside(e, '.irreg-infls, .runon'));
+            const sets = [...section.querySelectorAll('.irreg-infls')].filter(e => outside(e, '.phrase-block, .runon')).map(set => ({
+              forms: [...set.querySelectorAll('.inf-group')].map(group => {
+                const copy = group.cloneNode(true);
+                // The past tense of "read" is only different in sound.
+                copy.querySelectorAll('.dpron-i').forEach(e => {
+                  const sound = e.matches('.us') && e.querySelector('.pron');
+                  sound ? e.replaceWith(' ' + text(sound)) : e.remove();
+                });
+                const label = [...copy.querySelectorAll('.lab')].find(e => /past|present|plural/.test(e.textContent));
+                label?.remove();
+                return { label: label ? text(label) : '', text: text(copy) };
+              }),
+              meaning: text(set.closest('.def-block, .dsense')?.querySelector('.def') ?? document.createElement('i')).replace(/\s*:$/, ''),
+            }));
+            return {
+              partOfSpeech: find('.pos') ? text(find('.pos')) : '',
+              headword: find('.headword, .dhw') ? text(find('.headword, .dhw')) : '',
+              pronunciation: (us && text(us).match(/\/.+\//)?.[0]) ?? '',
+              inflections: sets,
+              codes: [...section.querySelectorAll('.gram')].filter(e => outside(e, '.examp, .phrase-block, .runon')).map(text),
+            };
+          });
           return {
             definitions,
+            sections,
             suggestions,
             headword: all('.di-title, .dhw')[0] ?? '',
             forms: all('.irreg-infls .inf, .inf-group .inf'),
