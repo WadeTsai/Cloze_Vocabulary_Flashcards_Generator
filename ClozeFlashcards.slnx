@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ClozeFlashcards.App/ClozeFlashcards.App.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/ClozeFlashcards.Core/ClozeFlashcards.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ClozeFlashcards.Core.Tests/ClozeFlashcards.Core.Tests.csproj" />
+  </Folder>
+</Solution>

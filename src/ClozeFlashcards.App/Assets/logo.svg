@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Cloze Flashcards">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="rgb(124, 77, 255)"/><stop offset="1" stop-color="rgb(67, 38, 176)"/></linearGradient></defs>
+  <rect width="256" height="256" rx="56" fill="url(#g)"/>
+  <path d="M171.0 83.8A66 66 0 1 0 171.0 172.2" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round"/>
+  <rect x="164" y="111" width="62" height="34" rx="17" fill="rgb(255, 138, 51)"/>
+</svg>

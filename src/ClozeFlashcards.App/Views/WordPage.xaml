@@ -1,0 +1,179 @@
+<Page x:Class="ClozeFlashcards.App.Views.WordPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:core="using:ClozeFlashcards.Core"
+      xmlns:services="using:ClozeFlashcards.App.Services"
+      xmlns:views="using:ClozeFlashcards.App.Views">
+    <Page.Resources>
+        <Style x:Key="CardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="16,12" />
+        </Style>
+        <Style x:Key="SourceStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </Page.Resources>
+
+    <Grid Padding="24,8,24,16" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Search, with the deck on the right -->
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <AutoSuggestBox x:Name="WordBox" QueryIcon="Find" PlaceholderText="Type an English word or phrase, then press Enter"
+                            AutomationProperties.Name="Word or phrase" VerticalAlignment="Center" QuerySubmitted="Word_QuerySubmitted" />
+            <ComboBox x:Name="DeckBox" Grid.Column="1" AutomationProperties.Name="Deck" MinWidth="200" MaxWidth="280"
+                      SelectionChanged="Deck_SelectionChanged">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="core:DeckInfo">
+                        <TextBlock TextTrimming="CharacterEllipsis">
+                            <Run Text="{x:Bind Name}" /><Run Text=" · cards: " /><Run Text="{x:Bind CardCount}" />
+                        </TextBlock>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="2" Click="NewDeck_Click" AutomationProperties.Name="Create a deck" ToolTipService.ToolTip="Create a deck">
+                <FontIcon Glyph="&#xE710;" FontSize="16" />
+            </Button>
+        </Grid>
+
+        <InfoBar x:Name="Info" Grid.Row="1">
+            <InfoBar.ActionButton>
+                <Button x:Name="StartAnkiButton" Content="Start Anki" Click="StartAnki_Click" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
+        <StackPanel x:Name="EmptyPanel" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+            <FontIcon Glyph="&#xE82D;" FontSize="48" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="What did you learn today?" Style="{ThemeResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+            <TextBlock Text="Look up a word to see its meaning, example sentences and pictures."
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+        </StackPanel>
+
+        <Grid x:Name="CardPanel" Grid.Row="2" ColumnSpacing="16" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="11*" />
+                <ColumnDefinition Width="9*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: the word -->
+            <ProgressRing x:Name="WordProgress" Width="40" Height="40" AutomationProperties.Name="Looking up the word" />
+            <ScrollViewer x:Name="WordPanel">
+                <StackPanel Spacing="12" Padding="0,0,14,0">
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Name="WordTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap" />
+                            <TextBox x:Name="TranslationBox" Header="Translation" AcceptsReturn="True" TextWrapping="Wrap" />
+                            <StackPanel x:Name="DefinitionPanel" Spacing="4">
+                                <TextBlock x:Name="DefinitionHeader" Style="{StaticResource SourceStyle}" TextWrapping="Wrap" />
+                                <ScrollViewer x:Name="DefinitionScroller" MaxHeight="130">
+                                    <ItemsControl x:Name="DefinitionList" IsTabStop="False" Padding="0,0,16,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="services:Definition">
+                                                <StackPanel Padding="0,4">
+                                                    <TextBlock Text="{x:Bind Label}" Style="{ThemeResource CaptionTextBlockStyle}"
+                                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Example sentence" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="ExamplesHint" Style="{StaticResource SourceStyle}" TextWrapping="Wrap" />
+                            <ListView x:Name="ExamplesList" MaxHeight="150" SelectionMode="Single" SelectionChanged="Examples_SelectionChanged"
+                                      AutomationProperties.Name="Example sentences">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <TextBlock Text="{x:Bind}" TextWrapping="Wrap" Padding="0,8" />
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBox x:Name="ContextBox" Header="Sentence on the card" TextWrapping="Wrap" TextChanged="Context_TextChanged" />
+                            <TextBox x:Name="ClozeBox" Header="With the word hidden" TextWrapping="Wrap" TextChanged="Cloze_TextChanged" />
+                            <StackPanel x:Name="ClozeHint" Spacing="8">
+                                <TextBlock TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                           Text="No word is hidden yet. Select it in the sentence above and press the button, or the card will show only the translation and pictures." />
+                                <Button x:Name="HideWordButton" Content="Hide selected word" Click="HideWord_Click" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Right: pictures -->
+            <Border Grid.Column="1" Style="{StaticResource CardStyle}">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Pictures (optional)" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <AutoSuggestBox x:Name="PictureQuery" Grid.Row="1" QueryIcon="Find" PlaceholderText="Search Google Images"
+                                    AutomationProperties.Name="Picture search" QuerySubmitted="Picture_QuerySubmitted" />
+                    <GridView x:Name="Pictures" Grid.Row="2" SelectionMode="Multiple" SelectionChanged="Pictures_SelectionChanged"
+                              SizeChanged="Pictures_SizeChanged" AutomationProperties.Name="Pictures">
+                        <GridView.ItemTemplate>
+                            <DataTemplate x:DataType="views:PictureItem">
+                                <Grid Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                    <Image Source="{x:Bind Source}" Stretch="Uniform" AutomationProperties.Name="{x:Bind Picture.Title}" />
+                                </Grid>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                                <Setter Property="Margin" Value="0,0,8,8" />
+                            </Style>
+                        </GridView.ItemContainerStyle>
+                    </GridView>
+                    <ProgressRing x:Name="PictureProgress" Grid.Row="2" Width="40" Height="40" AutomationProperties.Name="Finding pictures" />
+                    <TextBlock x:Name="PictureMessage" Grid.Row="2" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
+                               HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+                    <StackPanel x:Name="PictureCheck" Grid.Row="2" Spacing="12" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock Text="Google wants to check that you're a person before it shows pictures."
+                                   TextWrapping="Wrap" TextAlignment="Center" />
+                        <Button x:Name="PictureCheckButton" Content="Open the check" HorizontalAlignment="Center" Click="PictureCheck_Click" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="ActionBar" Grid.Row="3" ColumnSpacing="16" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Summary" HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Button x:Name="AddButton" Grid.Column="1" MinWidth="160" Style="{ThemeResource AccentButtonStyle}" Click="Add_Click"
+                    ToolTipService.ToolTip="Ctrl+Enter">
+                <Button.KeyboardAccelerators>
+                    <KeyboardAccelerator Modifiers="Control" Key="Enter" />
+                </Button.KeyboardAccelerators>
+                <TextBlock Text="Add to deck" />
+            </Button>
+        </Grid>
+    </Grid>
+</Page>

@@ -1,0 +1,65 @@
+<script>
+(function () {
+  // Anki reuses the same page for every card, so only add the listener once
+  if (window.__ctrlReplayInstalled) return;
+  window.__ctrlReplayInstalled = true;
+
+  let ctrlAlone = false;
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Control') {
+      if (!e.repeat) ctrlAlone = true;
+    } else {
+      ctrlAlone = false;   // Ctrl+C, Ctrl+Z, etc. won't trigger a replay
+    }
+  });
+
+  document.addEventListener('keyup', function (e) {
+    if (e.key !== 'Control' || !ctrlAlone) return;
+    ctrlAlone = false;
+
+    const btns = document.querySelectorAll('.replay-button');
+    if (btns.length) {
+      btns[btns.length - 1].click();          // replay the TTS
+    } else if (typeof pycmd === 'function') {
+      pycmd('play:q:0');                      // fallback for desktop if play buttons are hidden
+    }
+  });
+})();
+</script>
+
+{{#ContextCloze}}
+<section>{{cloze:ContextCloze}}</section>
+<section>{{type:cloze:ContextCloze}}</section>
+{{#Translation}}
+<section>{{Translation}}</section>
+{{/Translation}}
+{{/ContextCloze}}
+
+{{^ContextCloze}}
+<h1>{{Text}}</h1>
+{{#Translation}}
+<section>{{Translation}}</section>
+{{/Translation}}
+{{/ContextCloze}}
+
+{{#Note}}
+<section>{{Note}}</section>
+{{/Note}}
+
+{{#Title}}
+<section class="tsource">
+<hr />
+{{#Favicon}}
+<span class="favicon" style="background-image:url({{Favicon}})"></span>
+{{/Favicon}}
+<a href="{{Url}}">{{Title}}</a>
+</section>
+{{/Title}}
+
+
+
+
+
+
+{{tts en_US hypertts_preset=Front_realtime_0 voices=HyperTTS:Context}}

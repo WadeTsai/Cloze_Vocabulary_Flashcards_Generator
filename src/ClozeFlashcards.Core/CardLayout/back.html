@@ -1,0 +1,28 @@
+{{#ContextCloze}}
+<section>{{cloze:ContextCloze}}</section>
+<section>{{type:cloze:ContextCloze}}</section>
+{{#Translation}}
+<section>{{Translation}}</section>
+{{/Translation}}
+{{/ContextCloze}}
+
+{{^ContextCloze}}
+<h1>{{Text}}</h1>
+{{#Translation}}
+<section>{{Translation}}</section>
+{{/Translation}}
+{{/ContextCloze}}
+
+{{#Note}}
+<section>{{Note}}</section>
+{{/Note}}
+
+{{#Title}}
+<section class="tsource">
+<hr />
+{{#Favicon}}
+<span class="favicon" style="background-image:url({{Favicon}})"></span>
+{{/Favicon}}
+<a href="{{Url}}">{{Title}}</a>
+</section>
+{{/Title}}
