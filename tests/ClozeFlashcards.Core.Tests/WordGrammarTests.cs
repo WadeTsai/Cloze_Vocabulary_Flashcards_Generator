@@ -68,14 +68,32 @@ public class WordGrammarTests
         Assert.Equal(expected, Assert.Single(WordGrammar.Describe([new("noun", "x", "/x/", [], codes.Split(';'))], "x")).Details);
 
     [Theory]
-    [InlineData("pronoun")]
-    [InlineData("verb")]
-    public void Marks_only_nouns_as_countable(string partOfSpeech) => Assert.Equal("", WordGrammar.Countability(partOfSpeech, ["[ C ]"]));
+    [InlineData("verb", "[ I ]", "[Vi]")]
+    [InlineData("verb", "[ T ]", "[Vt]")]
+    [InlineData("verb", "[ I or T ]", "[Vi][Vt]")]
+    [InlineData("verb", "[ T ];[ I usually + adv/prep ]", "[Vi][Vt]")]
+    [InlineData("verb", "[ + two objects ]", "[Vt]")]
+    [InlineData("phrasal verb", "[ T ]", "[Vt]")]
+    [InlineData("verb", "[ L only + adj ]", "")]
+    [InlineData("verb", "[ + to infinitive ]", "")]
+    [InlineData("adverb", "[ T ]", "")]
+    [InlineData("pronoun", "[ C ]", "")]
+    [InlineData("verb", "[ C ]", "")]
+    public void Shows_how_a_word_is_used(string partOfSpeech, string codes, string expected) =>
+        Assert.Equal(expected, WordGrammar.Usage(partOfSpeech, codes.Split(';')));
+
+    [Fact]
+    public void Joins_the_usage_of_all_meanings_of_a_phrasal_verb()
+    {
+        InflectionSet[] logged = [new([new("", "-gg-")], "")];
+        Assert.Equal("[Vi][Vt]  [PT] logged in  [PP] logged in", Assert.Single(WordGrammar.Describe(
+            [new("phrasal verb", "log (someone) in", "", logged, ["[ T ]"]), new("phrasal verb", "log in", "", logged, ["[ I ]"])], "log in")).Details);
+    }
 
     [Fact]
     public void Puts_pronunciation_and_forms_on_one_line() =>
-        Assert.Equal("  /ɡoʊ/  [PT] went  [PP] gone", Assert.Single(WordGrammar.Describe(
-            [new("verb", "go", "/ɡoʊ/", [new([new("past tense", "went"), new("past participle", "gone")], "")], [])], "go")).Text);
+        Assert.Equal("  /ɡoʊ/  [Vi]  [PT] went  [PP] gone", Assert.Single(WordGrammar.Describe(
+            [new("verb", "go", "/ɡoʊ/", [new([new("past tense", "went"), new("past participle", "gone")], "")], ["[ I ]"])], "go")).Text);
 
     [Fact]
     public void Names_the_dictionary_word_when_another_form_was_looked_up() =>

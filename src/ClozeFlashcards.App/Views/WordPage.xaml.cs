@@ -1,10 +1,13 @@
 using System.Text.RegularExpressions;
 using ClozeFlashcards.App.Services;
 using ClozeFlashcards.Core;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
+using Windows.UI.Core;
 
 namespace ClozeFlashcards.App.Views;
 
@@ -16,8 +19,9 @@ public sealed partial class WordPage : Page
     private CancellationTokenSource _lookup = new();
     private CancellationTokenSource _pictureSearch = new();
     private readonly Pronouncer _pronouncer = new();
-    private string _word = "";
-    private string? _shownWord; // Null while a word is still being looked up.
+    private WordVisit? _visit; // The word being looked up or shown.
+    private WordVisit? _shown; // Null while a word is still being looked up, or when the history shows.
+    private string _clozeSource = "";
     private Action? _infoAction;
     private string[] _phrases = [];
 
@@ -71,7 +75,7 @@ public sealed partial class WordPage : Page
 
     private void NewDeck_Click(object sender, RoutedEventArgs e)
     {
-        KeepSentence();
+        Leave();
         CancelSearches();
         App.Window.Navigate(typeof(StartPage));
     }
@@ -94,25 +98,54 @@ public sealed partial class WordPage : Page
         if (word.Length > 0) await LookUpAsync(word);
     }
 
-    /// <param name="typed">What the learner typed, when <paramref name="word"/> is a correction of it.</param>
+    /// <summary>Ctrl+L, as for a browser's address bar.</summary>
+    private void FocusWord_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        WordBox.Focus(FocusState.Keyboard);
+        // The focus goes to the text box inside, which is the part that can select text.
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox box) box.SelectAll();
+    }
+
+    /// <param name="typed">What the learner typed, when <paramref name="word"/> is a correction or translation of it.</param>
     /// <param name="exact">Don't correct the spelling.</param>
     private async Task LookUpAsync(string word, string? typed = null, bool exact = false)
     {
-        KeepSentence();
+        Leave();
         CancelSearches();
         _lookup = new CancellationTokenSource();
-        _word = word;
-        Info.IsOpen = false;
-        Grid.SetRow(Info, 1);
-        EmptyPanel.Visibility = HistoryPanel.Visibility = WordPanel.Visibility = ActionBar.Visibility = Visibility.Collapsed;
-        CardPanel.Visibility = Visibility.Visible;
-        WordProgress.IsActive = true;
-        WordBox.Text = PictureQuery.Text = word;
-        await Task.WhenAll(LookUpWordAsync(word, typed, exact, _lookup.Token), FindPicturesAsync(word));
+        var cancel = _lookup.Token;
+        ShowCard(isLoading: true);
+        WordBox.Text = word;
+
+        if (ChineseInput.IsChinese(word))
+        {
+            Pictures.ItemsSource = null;
+            PictureQuery.Text = "";
+            PictureMessage.Visibility = Visibility.Collapsed;
+            PictureProgress.IsActive = true;
+            string? english = null;
+            try { english = ChineseInput.CleanTranslation((await App.Window.Lookup.TranslateToEnglishAsync(word, cancel))?.Text); }
+            catch (Exception) { } // Reported below, like an empty answer.
+            if (cancel.IsCancellationRequested) return;
+            if (english is not null)
+            {
+                await LookUpAsync(english, typed: word, exact: true);
+                return;
+            }
+            StartOver();
+            WordBox.Text = word;
+            ShowInfo(InfoBarSeverity.Warning, $"Google Translate couldn't translate \"{word}\" to English. Try again, or type an English word.");
+            return;
+        }
+
+        _visit = new WordVisit(word);
+        await Task.WhenAll(LookUpWordAsync(_visit, typed, exact, cancel), FindPicturesAsync(_visit, word));
     }
 
-    private async Task LookUpWordAsync(string word, string? typed, bool exact, CancellationToken cancel)
+    private async Task LookUpWordAsync(WordVisit visit, string? typed, bool exact, CancellationToken cancel)
     {
+        var word = visit.Word;
         CambridgeEntry? entry = null;
         TranslationResult? translated = null;
         string? failure = null;
@@ -132,13 +165,33 @@ public sealed partial class WordPage : Page
             return;
         }
 
-        var translation = translated?.Text;
-        // Google repeats words it doesn't know.
-        if (string.Equals(translation, word, StringComparison.OrdinalIgnoreCase)) translation = null;
+        var isTranslated = typed is not null && ChineseInput.IsChinese(typed);
+        // Google capitalizes some translations, such as "Experience"; the dictionary knows better.
+        if (isTranslated && string.Equals(entry?.Headword, word, StringComparison.OrdinalIgnoreCase)) visit.Word = word = entry!.Headword;
 
+        visit.Entry = entry;
+        // Google repeats words it doesn't know.
+        visit.Translation = translated?.Text is { } text && !string.Equals(text, word, StringComparison.OrdinalIgnoreCase) ? text : "";
+
+        // Words with several meanings would fill the history, so it shows only the main ones.
+        string[] meanings = entry is { Definitions.Length: > 0 } ? [.. entry.Definitions.Take(3).Select(d => d.Text)] : visit.Translation.Length > 0 ? [visit.Translation] : [];
+        if (meanings.Length > 0) App.History.Record(word, meanings);
+        if (string.Equals(App.Visits.Current?.Word, word, StringComparison.OrdinalIgnoreCase)) App.Visits.Replace(visit);
+        else App.Visits.Visit(visit);
+
+        await ShowAsync(visit, typed is null ? null : isTranslated ? $"\"{typed}\" is \"{word}\" in English." : $"No result for \"{typed}\". Showing \"{word}\" instead.",
+            failure, cancel, correctedFrom: isTranslated ? null : typed);
+    }
+
+    /// <summary>Shows a word whose details are known, either just looked up or visited before.</summary>
+    /// <param name="notice">Tells how the word differs from what was typed.</param>
+    /// <param name="correctedFrom">Offered to be looked up after all.</param>
+    private async Task ShowAsync(WordVisit visit, string? notice, string? failure, CancellationToken cancel, string? correctedFrom = null)
+    {
+        var (word, entry) = (visit.Word, visit.Entry);
         _phrases = [word, .. entry is null ? [] : entry.Forms.Append(entry.Headword).Where(p => p.Length > 0)];
-        WordTitle.Text = word;
-        TranslationBox.Text = translation ?? "";
+        WordBox.Text = WordTitle.Text = word;
+        TranslationBox.Text = visit.Translation;
 
         // For reading only: definitions aren't saved in the note.
         var definitions = entry?.Definitions ?? [];
@@ -155,24 +208,21 @@ public sealed partial class WordPage : Page
             ? LookUpOnly ? "From Cambridge Dictionary" : "Pick one from Cambridge Dictionary, or edit it below"
             : (entry is null ? "" : "Cambridge Dictionary has no example for this. ") + (LookUpOnly ? "" : "Type your own sentence.");
         ContextBox.Text = "";
-        if (!LookUpOnly) ExamplesList.SelectedIndex = sentences.Count > 0 ? 0 : -1;
+        if (!LookUpOnly) ExamplesList.SelectedIndex = visit.Draft?.SentenceIndex ?? (sentences.Count > 0 ? 0 : -1);
+        if (visit.Draft is { } draft) ContextBox.Text = draft.Context;
         UpdateCloze();
+        if (visit.Draft is { } edited) ClozeBox.Text = edited.Cloze;
 
-        // Words with several meanings would fill the history, so it shows only the main ones.
-        string[] meanings = definitions.Length > 0 ? [.. definitions.Take(3).Select(d => d.Text)] : translation is null ? [] : [translation];
-        if (meanings.Length > 0) App.History.Record(word, meanings);
-        _shownWord = word;
-
-        WordProgress.IsActive = false;
-        WordPanel.Visibility = Visibility.Visible;
-        ActionBar.Visibility = LookUpOnly ? Visibility.Collapsed : Visibility.Visible;
+        _visit = _shown = visit;
+        ShowCard(isLoading: false);
         WordPanel.ChangeView(null, 0, null, disableAnimation: true);
 
         var problems = new List<string>();
-        if (typed is not null) problems.Add($"No result for \"{typed}\". Showing \"{word}\" instead.");
+        if (notice is not null) problems.Add(notice);
+        var isWarning = !(notice is not null && correctedFrom is null);
         try
         {
-            if (App.DeckName is { } deck && await App.Anki.ContainsTextAsync(deck, word)) problems.Add($"\"{word}\" is already in this deck.");
+            if (App.DeckName is { } deck && await App.Anki.ContainsTextAsync(deck, word)) { problems.Add($"\"{word}\" is already in this deck."); isWarning = true; }
         }
         catch (AnkiException e)
         {
@@ -180,20 +230,89 @@ public sealed partial class WordPage : Page
             return;
         }
         if (cancel.IsCancellationRequested) return;
-        if (failure is not null) problems.Add("The built-in browser failed: " + failure);
+        if (failure is not null) { problems.Add("The built-in browser failed: " + failure); isWarning = true; }
         else
         {
-            if (translation is null) problems.Add("Google Translate gave no answer" + (LookUpOnly ? "." : "; type the translation yourself."));
-            if (entry is null) problems.Add("Cambridge Dictionary didn't load. Search again to retry.");
+            if (visit.Translation.Length == 0) { problems.Add("Google Translate gave no answer" + (LookUpOnly ? "." : "; type the translation yourself.")); isWarning = true; }
+            if (entry is null) { problems.Add("Cambridge Dictionary didn't load. Search again to retry."); isWarning = true; }
         }
         if (problems.Count == 0) return;
-        ShowInfo(InfoBarSeverity.Warning, string.Join(" ", problems));
-        if (typed is not null) OfferInfoAction($"Use \"{typed}\"", async () => await LookUpAsync(typed, exact: true));
+        ShowInfo(isWarning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, string.Join(" ", problems));
+        if (correctedFrom is not null) OfferInfoAction($"Use \"{correctedFrom}\"", async () => await LookUpAsync(correctedFrom, exact: true));
+    }
+
+    private void ShowCard(bool isLoading)
+    {
+        Info.IsOpen = false;
+        Grid.SetRow(Info, 1);
+        EmptyPanel.Visibility = HistoryPanel.Visibility = Visibility.Collapsed;
+        CardPanel.Visibility = Visibility.Visible;
+        WordProgress.IsActive = isLoading;
+        WordPanel.Visibility = isLoading ? Visibility.Collapsed : Visibility.Visible;
+        ActionBar.Visibility = isLoading || LookUpOnly ? Visibility.Collapsed : Visibility.Visible;
+        UpdateNavigation();
+    }
+
+    // --- Back and forward ---
+
+    // While no word is shown (the history, or a lookup in progress), Back returns to the last one.
+    private async void Back_Click(object sender, RoutedEventArgs e) => await RevisitAsync(_shown is null ? App.Visits.Current : App.Visits.GoBack());
+
+    private async void Forward_Click(object sender, RoutedEventArgs e) => await RevisitAsync(App.Visits.GoForward());
+
+    /// <summary>Text boxes use the arrow keys themselves, even with Alt, so the buttons' shortcuts don't work from there.</summary>
+    protected override void OnPreviewKeyDown(KeyRoutedEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.OriginalSource is not TextBox || !IsDown(VirtualKey.Menu) || IsDown(VirtualKey.Control)) return;
+        if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
+        e.Handled = true;
+        if (e.Key == VirtualKey.Left && BackButton.IsEnabled) Back_Click(this, e);
+        if (e.Key == VirtualKey.Right && ForwardButton.IsEnabled) Forward_Click(this, e);
+
+        static bool IsDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+    }
+
+    private void UpdateNavigation()
+    {
+        BackButton.IsEnabled = _shown is null ? App.Visits.Current is not null : App.Visits.CanGoBack;
+        ForwardButton.IsEnabled = _shown is not null && App.Visits.CanGoForward;
+    }
+
+    private async Task RevisitAsync(WordVisit? visit)
+    {
+        if (visit is null) return;
+        Leave();
+        CancelSearches();
+        _lookup = new CancellationTokenSource();
+        var showing = ShowAsync(visit, null, null, _lookup.Token);
+        if (visit.Pictures is { } pictures)
+        {
+            PictureQuery.Text = visit.PictureQuery;
+            PictureProgress.IsActive = false;
+            PictureMessage.Visibility = Visibility.Collapsed;
+            ShowPictures(pictures, visit.ChosenPictures);
+        }
+        else await FindPicturesAsync(visit, visit.PictureQuery);
+        await showing;
+    }
+
+    /// <summary>Remembers the learner's changes to the word that is shown, before something else replaces it.</summary>
+    private void Leave()
+    {
+        if (_shown is not { } visit) return;
+        _shown = null;
+        visit.Translation = TranslationBox.Text;
+        visit.ChosenPictures = ChosenPictures;
+        if (LookUpOnly) return;
+        visit.Draft = new(ExamplesList.SelectedIndex, ContextBox.Text, ClozeBox.Text);
+        App.History.SetSentence(visit.Word, ContextBox.Text);
     }
 
     private async void Pronounce_Click(object sender, RoutedEventArgs e)
     {
-        try { await _pronouncer.SpeakAsync(_word); }
+        if (_shown is not { } visit) return;
+        try { await _pronouncer.SpeakAsync(visit.Word); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             ShowInfo(InfoBarSeverity.Warning, "Google Translate couldn't pronounce this now. Try again later.");
@@ -206,10 +325,15 @@ public sealed partial class WordPage : Page
         if (ExamplesList.SelectedItem is string sentence) ContextBox.Text = sentence;
     }
 
-    private void Context_TextChanged(object sender, TextChangedEventArgs e) => UpdateCloze();
+    private void Context_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        // This comes a moment after the text was set, when a revisited word's own cloze may already be in place.
+        if (ContextBox.Text != _clozeSource) UpdateCloze();
+    }
 
     private void UpdateCloze()
     {
+        _clozeSource = ContextBox.Text;
         // Without a match the sentence is copied as it is, ready for the learner to select the word to hide.
         ClozeBox.Text = ClozeBuilder.Create(ContextBox.Text, _phrases) ?? ContextBox.Text;
         UpdateClozeHint(); // TextChanged isn't raised when the text stays the same.
@@ -234,14 +358,16 @@ public sealed partial class WordPage : Page
     private async void Picture_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         var query = args.QueryText.Trim();
-        if (query.Length > 0) await FindPicturesAsync(query);
+        if (query.Length > 0 && _visit is { } visit) await FindPicturesAsync(visit, query);
     }
 
-    private async Task FindPicturesAsync(string query)
+    private async Task FindPicturesAsync(WordVisit visit, string query)
     {
         _pictureSearch.Cancel();
         _pictureSearch = new CancellationTokenSource();
         var cancel = _pictureSearch.Token;
+        PictureQuery.Text = visit.PictureQuery = query;
+        (visit.Pictures, visit.ChosenPictures) = (null, []);
         Pictures.ItemsSource = null;
         UpdateSummary();
         PictureMessage.Visibility = Visibility.Collapsed;
@@ -254,10 +380,21 @@ public sealed partial class WordPage : Page
         if (cancel.IsCancellationRequested) return;
 
         PictureProgress.IsActive = false;
-        Pictures.ItemsSource = (results ?? []).Select(p => new PictureItem(p, CreateImage(p.Thumbnail))).ToList();
+        if (results is { Length: > 0 }) visit.Pictures = results;
+        ShowPictures(results ?? [], []);
         PictureMessage.Text = message;
         PictureMessage.Visibility = results is { Length: > 0 } ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private void ShowPictures(PictureResult[] pictures, IReadOnlyList<PictureResult> chosen)
+    {
+        var items = pictures.Select(p => new PictureItem(p, CreateImage(p.Thumbnail))).ToList();
+        Pictures.ItemsSource = items;
+        if (!LookUpOnly) foreach (var item in items.Where(i => chosen.Contains(i.Picture))) Pictures.SelectedItems.Add(item);
+        UpdateSummary();
+    }
+
+    private List<PictureResult> ChosenPictures => [.. Pictures.SelectedItems.Cast<PictureItem>().Select(i => i.Picture)];
 
     private void OnPictureCheckChanged(object? sender, bool needed)
     {
@@ -308,9 +445,9 @@ public sealed partial class WordPage : Page
 
     private async void Add_Click(object sender, RoutedEventArgs e)
     {
-        if (App.DeckName is not { } deck) return;
-        var note = new VocabularyNote(_word, TranslationBox.Text, ContextBox.Text, ClozeBox.Text);
-        var chosen = Pictures.SelectedItems.Cast<PictureItem>().Select(i => i.Picture).ToList();
+        if (App.DeckName is not { } deck || _shown is not { } visit) return;
+        var note = new VocabularyNote(visit.Word, TranslationBox.Text, ContextBox.Text, ClozeBox.Text);
+        var chosen = ChosenPictures;
         IsEnabled = false;
         Summary.Text = "Saving…";
         try
@@ -323,7 +460,7 @@ public sealed partial class WordPage : Page
             }
             await App.Anki.AddNoteAsync(deck, note, pictures);
 
-            App.History.MarkAdded(_word, note.Context, note.Translation);
+            App.History.MarkAdded(visit.Word, note.Context, note.Translation);
             var missing = chosen.Count - pictures.Count;
             StartOver();
             await ShowDecksAsync();
@@ -342,7 +479,7 @@ public sealed partial class WordPage : Page
 
     private void StartOver()
     {
-        KeepSentence();
+        Leave();
         CancelSearches();
         WordBox.Text = "";
         Pictures.ItemsSource = null;
@@ -360,12 +497,7 @@ public sealed partial class WordPage : Page
         Grid.SetRow(Info, entries.Count > 0 ? 3 : 1); // Messages go below the history, which belongs right under the search box.
         HistoryHeader.Text = $"Looked up this time ({entries.Count})";
         HistoryList.ItemsSource = entries.ToList();
-    }
-
-    private void KeepSentence()
-    {
-        if (_shownWord is not null) App.History.SetSentence(_shownWord, ContextBox.Text);
-        _shownWord = null;
+        UpdateNavigation();
     }
 
     private void CancelSearches()

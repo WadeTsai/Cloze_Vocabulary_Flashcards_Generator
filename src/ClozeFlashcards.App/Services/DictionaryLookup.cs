@@ -6,7 +6,7 @@ namespace ClozeFlashcards.App.Services;
 public sealed record Definition(string PartOfSpeech, string Level, string Text, string[] Codes)
 {
     /// <summary>For example "noun · B1 · [nu]"; the CEFR level is often missing.</summary>
-    public string Label => string.Join(" · ", new[] { PartOfSpeech, Level, WordGrammar.Countability(PartOfSpeech, Codes) }.Where(s => s.Length > 0));
+    public string Label => string.Join(" · ", new[] { PartOfSpeech, Level, WordGrammar.Usage(PartOfSpeech, Codes) }.Where(s => s.Length > 0));
 }
 
 /// <param name="Headword">Empty when the dictionary has no entry; <paramref name="Suggestions"/> then lists similar ones.</param>
@@ -125,6 +125,9 @@ public sealed class DictionaryLookup(SiteBrowser cambridge, SiteBrowser translat
 
     public Task<TranslationResult?> TranslateAsync(string word, CancellationToken cancel) => translate.ReadAsync<TranslationResult>(
         "https://translate.google.com/?sl=en&tl=zh-TW&op=translate&text=" + Uri.EscapeDataString(word), TranslateScript, cancel);
+
+    public Task<TranslationResult?> TranslateToEnglishAsync(string chinese, CancellationToken cancel) => translate.ReadAsync<TranslationResult>(
+        "https://translate.google.com/?sl=zh-CN&tl=en&op=translate&text=" + Uri.EscapeDataString(chinese), TranslateScript, cancel);
 
     public Task<PictureResult[]?> FindPicturesAsync(string query, CancellationToken cancel) => images.ReadAsync<PictureResult[]>(
         "https://www.google.com/search?udm=2&hl=en&safe=active&q=" + Uri.EscapeDataString(query), ImagesScript, cancel);

@@ -17,11 +17,11 @@ public sealed record WordSection(string PartOfSpeech, string Headword, string Pr
 
 public sealed record GrammarLine(string PartOfSpeech, string Pronunciation, string Details)
 {
-    /// <summary>What follows the part of speech, for example "/ɡoʊ/  [PT] went  [PP] gone".</summary>
+    /// <summary>What follows the part of speech, for example "/ɡoʊ/  [Vi]  [PT] went  [PP] gone".</summary>
     public string Text => string.Concat(new[] { Pronunciation, Details }.Where(s => s.Length > 0).Select(s => "  " + s));
 }
 
-/// <summary>Describes verb forms and countability for the learner.</summary>
+/// <summary>Describes verb forms, transitivity and countability for the learner.</summary>
 public static partial class WordGrammar
 {
     /// <param name="word">What was looked up, which may be another form of the dictionary's word.</param>
@@ -29,10 +29,12 @@ public static partial class WordGrammar
     public static IReadOnlyList<GrammarLine> Describe(IEnumerable<WordSection> sections, string word, string meaning = "") => sections
         .Where(s => s.PartOfSpeech.Length > 0 && !s.Headword.StartsWith('-'))
         .Select(s => IsPhrasal(s) ? s with { Headword = Regex.Replace(Placeholder().Replace(s.Headword, " "), @"\s+", " ").Trim() } : s)
+        // A phrasal verb has a section for each meaning; together they say how it is used.
+        .GroupBy(s => IsPhrasal(s) ? s.Headword : null).SelectMany(g => g.Key is null ? g : g.Select(s => s with { Codes = [.. g.SelectMany(x => x.Codes)] }))
         .Select(s => new GrammarLine(string.Equals(s.Headword, word, StringComparison.OrdinalIgnoreCase) || s.Headword.Length == 0 ? s.PartOfSpeech : $"{s.Headword} · {s.PartOfSpeech}",
             // Phrasal verbs only have the pronunciation of their verb.
             IsPhrasal(s) ? "" : s.Pronunciation,
-            IsNoun(s.PartOfSpeech) ? Countability(s.PartOfSpeech, s.Codes) : s.PartOfSpeech.Contains("verb") && !s.PartOfSpeech.Contains("adverb") && !IsFormOfAnother().IsMatch(meaning) ? PastForms(s) : ""))
+            string.Join("  ", new[] { Usage(s.PartOfSpeech, s.Codes), IsVerb(s.PartOfSpeech) && !IsFormOfAnother().IsMatch(meaning) ? PastForms(s) : "" }.Where(d => d.Length > 0))))
         .Where(l => l.Text.Length > 0)
         .Distinct().ToList();
 
@@ -40,11 +42,15 @@ public static partial class WordGrammar
 
     private static bool IsNoun(string partOfSpeech) => Regex.IsMatch(partOfSpeech, @"\bnoun\b"); // Not "pronoun".
 
-    /// <returns>For example "[nc][nu]"; empty when the dictionary doesn't say, or for anything but a noun.</returns>
-    public static string Countability(string partOfSpeech, string[] codes)
+    private static bool IsVerb(string partOfSpeech) => Regex.IsMatch(partOfSpeech, @"\bverb\b"); // Not "adverb".
+
+    /// <returns>"[nc][nu]" for a noun, "[Vi][Vt]" for a verb, or either one alone; empty when the dictionary doesn't say.</returns>
+    public static string Usage(string partOfSpeech, string[] codes)
     {
-        if (!IsNoun(partOfSpeech)) return "";
         bool Has(string code) => codes.Any(c => Regex.IsMatch(c, $@"\b(?:{code})\b"));
+        // A verb with two objects is transitive, though its code has no T.
+        if (IsVerb(partOfSpeech)) return (Has("I") ? "[Vi]" : "") + (Has("T|two objects") ? "[Vt]" : "");
+        if (!IsNoun(partOfSpeech)) return "";
         return (Has("C"), Has("U")) switch
         {
             (true, true) => "[nc][nu]",

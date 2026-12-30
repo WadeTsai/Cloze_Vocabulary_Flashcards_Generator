@@ -18,6 +18,9 @@ public partial class App : Application
     /// <summary>Kept only until the app closes.</summary>
     public static LookupHistory History { get; } = new();
 
+    /// <summary>The words Back and Forward go through; also kept only until the app closes.</summary>
+    public static Trail<Views.WordVisit> Visits { get; } = new();
+
     public static string DataFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClozeFlashcards");
 
